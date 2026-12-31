@@ -1,0 +1,127 @@
+name: Render Map Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      countries:
+        description: "Country naam (ek: Nepal  |  multiple comma se: Nepal, Malaysia)"
+        required: true
+        default: "Nepal, Malaysia"
+        type: string
+      title:
+        description: "Custom title (khali chhodein to country naam aayega)"
+        required: false
+        default: ""
+        type: string
+      subtitle:
+        description: "Subtitle text (optional, e.g. South Asia to Southeast Asia)"
+        required: false
+        default: ""
+        type: string
+      duration:
+        description: "Video length in seconds (4 to 180)"
+        required: true
+        default: "12"
+        type: string
+      aspect_ratio:
+        description: "Video size (9:16 Reels/Shorts | 16:9 YouTube)"
+        required: true
+        default: "9:16"
+        type: choice
+        options:
+          - "9:16"
+          - "16:9"
+      fps:
+        description: "Frames per second"
+        required: true
+        default: "30"
+        type: choice
+        options:
+          - "30"
+          - "24"
+          - "60"
+      highlight_color:
+        description: "Border glow & highlight color"
+        required: true
+        default: "#00e5ff"
+        type: choice
+        options:
+          - "#00e5ff"
+          - "#ff4d6d"
+          - "#ffd166"
+          - "#38ef7d"
+          - "#a855f7"
+          - "#ff7b00"
+      watermark:
+        description: "Optional channel handle / watermark"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Cache world map GeoJSON
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: natural-earth-geojson-v1
+
+      - name: Ensure FFmpeg and fonts are installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Render map animation video
+        env:
+          INPUT_COUNTRIES: ${{ inputs.countries }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_SUBTITLE: ${{ inputs.subtitle }}
+          INPUT_DURATION: ${{ inputs.duration }}
+          INPUT_ASPECT_RATIO: ${{ inputs.aspect_ratio }}
+          INPUT_FPS: ${{ inputs.fps }}
+          INPUT_HIGHLIGHT_COLOR: ${{ inputs.highlight_color }}
+          INPUT_WATERMARK: ${{ inputs.watermark }}
+        run: python3 scripts/render_map.py
+
+      - name: Upload rendered MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: map-video-${{ github.run_number }}
+          path: output/*
+          retention-days: 14
+
+      - name: Write job summary
+        env:
+          INPUT_COUNTRIES: ${{ inputs.countries }}
+          INPUT_ASPECT_RATIO: ${{ inputs.aspect_ratio }}
+          INPUT_DURATION: ${{ inputs.duration }}
+        run: |
+          {
+            echo "## Map Video Ready"
+            echo ""
+            echo "- **Countries:** ${INPUT_COUNTRIES}"
+            echo "- **Format:** ${INPUT_ASPECT_RATIO} (${INPUT_DURATION}s)"
+            echo "- **Output files:**"
+            ls -lh output/ | tail -n +2 | awk '{print "  - `" $9 "` (" $5 ")"}'
+            echo ""
+            echo "Download karne ke liye niche **Artifacts** section mein \`map-video-${GITHUB_RUN_NUMBER}\` par tap karein."
+          } >> "$GITHUB_STEP_SUMMARY"
